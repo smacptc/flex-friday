@@ -2482,7 +2482,7 @@ async function updateRoster(mutate){
   state.roster = await casUpdate(ROSTER_KEY, () => state.roster, mutate);
 }
 
-const BUILD = "2026-11-24-tg";
+const BUILD = "2026-12-04-commish-late";
 /* Anything that breaks shows up on screen in words, with the build it came from.
    On a phone there is no console to look at, so an error nobody can see is the
    same as no error report at all. */
@@ -2696,7 +2696,9 @@ function propText(p){
 
 function yourLegCard(w, locked){
   const p = myPick(w);
-  if(locked){
+  /* the commissioner can still post or change their own leg after the lock */
+  const late = locked && isAdmin();
+  if(locked && !late){
     return '<div class="card"><h3>Your leg, '+roundName(w)+'</h3>'
     + (p ? '<div style="display:flex;gap:12px;align-items:center;margin-top:8px">'
          + '<div class="spritebox">'+sprite(p.player,p.stat,48,false,p.team)+'</div><div>'
@@ -2712,7 +2714,8 @@ function yourLegCard(w, locked){
   const teamList = tg ? TEAMS.filter(t => TG_TEAMS.includes(t.k)) : TEAMS;
   const pv = p ? {player:p.player, stat:p.stat, team:p.team} : {player:"", stat:"", team:""};
   return '<div class="card"><h3>'+(p?"Change your leg":"Post your leg")+'</h3>'
-  + '<p class="hint">Signed in as '+esc(memberName(state.me))+'. Edit it any time before the lock.</p>'
+  + '<p class="hint">Signed in as '+esc(memberName(state.me))+'. '
+  + (late ? roundName(w)+' is locked for everyone else. As commissioner you can still post or change yours.' : 'Edit it any time before the lock.')+'</p>'
   + (taken ? '<div class="rule">Already taken: '+taken+'</div>' : "")
   + (tg ? '<div class="rule">Thanksgiving games only, one player from each team. Still open: '
           + (openTeams.length ? openTeams.map(k => esc(teamOf(k).name)).join(", ") : "none, every team is claimed") + '</div>' : "")
@@ -4080,7 +4083,8 @@ function wireMain(){
     const team = teamKey(q("team") ? q("team").value : "") || teamForPlayer(player);
     if(!player || !stat || !line){ state.err = "Fill in player, stat and line."; state.msg = null; render(); return; }
     if(!/^-?\d+(\.\d+)?$/.test(line)){ state.err = "The line should be a number, like 74.5."; state.msg = null; render(); return; }
-    if(isLocked(w)){ state.err = roundName(w)+" locked while you were typing."; render(); return; }
+    if(isLocked(w) && !isAdmin()){ state.err = roundName(w)+" locked while you were typing."; render(); return; }
+    const lateLeg = isLocked(w);
     const note = q("note").value.trim(), side = state.side;
     if(hasSlur(player, stat, note, q("team") ? q("team").value : "")){ state.err = SLUR_MSG; state.msg = null; render(); return; }
     if(isTG(w) && !TG_TEAMS.includes(teamKey(team))){
@@ -4097,10 +4101,11 @@ function wireMain(){
         if(isTG(w)) for(const other in picks){ if(other !== id && teamKey(picks[other].team) === teamKey(team)){ teamClash = other; return; } }
         const prev = picks[id] || {};
         picks[id] = {player, stat, line, side, team, note, ts:Date.now(), result: prev.result || null, actual: prev.actual==null?null:prev.actual};
+        if(lateLeg) picks[id].late = true;
       });
       if(clash){ state.err = memberName(clash)+" already took that player. Pick someone else."; state.msg = null; }
       else if(teamClash){ state.err = memberName(teamClash)+" already has the "+((teamOf(team)||{}).name||team)+". Pick from a team nobody has yet."; state.msg = null; }
-      else { state.msg = "In. You can change it until " + lockRule(w) + "."; state.err = null; }
+      else { state.msg = lateLeg ? "In, added after the lock as commissioner." : "In. You can change it until " + lockRule(w) + "."; state.err = null; }
     }catch(e){ state.err = "That did not save. Check your connection and try again."; state.msg = null; }
     render();
   };
