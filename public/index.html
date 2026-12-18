@@ -133,6 +133,9 @@
   .marks button.on[data-r="H"]{background:var(--green);color:#08150E}
   .marks button.on[data-r="M"]{background:var(--red);color:#1B0806}
   .marks button.on[data-r="V"]{background:var(--void);color:#131E2C}
+  .reopen{display:flex;gap:5px;margin-top:8px;align-items:center;flex-wrap:wrap}
+  .reopen button{border:2px solid var(--edge);background:var(--panel2);color:var(--chalk);padding:0 9px;height:30px;font-size:8px}
+  .reopen button.go{background:var(--amber);color:#1A1206}
   .marks input{width:84px;padding:4px 6px;height:30px;border:2px solid var(--edge);background:#0F1926;color:var(--chalk)}
   .found{background:#2C2408;border:2px solid var(--amber);padding:8px;margin-top:8px;font-size:16px;color:var(--amber)}
   .found b{font-size:16px}
@@ -1451,6 +1454,11 @@ function commishName(){
   if(!a.length) return ms[0] ? ms[0].name : "the commissioner";
   return a.map(m => m.name).join(" or ");
 }
+/* After the lock, the commissioner can reopen one person's leg for one save.
+   People can ask for that from their own screen, and the ask shows on the board. */
+const changeReqs = w => (state.season.weeks[w] && state.season.weeks[w].changeReqs) || {};
+const reopened = w => (state.season.weeks[w] && state.season.weeks[w].reopen) || {};
+const isReopened = (w, id) => !!(id && reopened(w)[id]);
 const picksOf = w => (state.season.weeks[w] && state.season.weeks[w].picks) || {};
 const myPick = w => state.me ? (picksOf(w)[state.me] || null) : null;
 const num = v => (v===null||v===undefined||v==="") ? null : (isNaN(parseFloat(v)) ? null : parseFloat(v));
@@ -2482,7 +2490,7 @@ async function updateRoster(mutate){
   state.roster = await casUpdate(ROSTER_KEY, () => state.roster, mutate);
 }
 
-const BUILD = "2026-12-04-commish-late";
+const BUILD = "2026-12-18-reopen-leg";
 /* Anything that breaks shows up on screen in words, with the build it came from.
    On a phone there is no console to look at, so an error nobody can see is the
    same as no error report at all. */
@@ -2697,15 +2705,25 @@ function propText(p){
 function yourLegCard(w, locked){
   const p = myPick(w);
   /* the commissioner can still post or change their own leg after the lock */
-  const late = locked && isAdmin();
+  const opened = locked && !isAdmin() && isReopened(w, state.me);
+  const late = locked && (isAdmin() || opened);
   if(locked && !late){
+    const asked = !!changeReqs(w)[state.me];
     return '<div class="card"><h3>Your leg, '+roundName(w)+'</h3>'
     + (p ? '<div style="display:flex;gap:12px;align-items:center;margin-top:8px">'
          + '<div class="spritebox">'+sprite(p.player,p.stat,48,false,p.team)+'</div><div>'
          + '<div class="player">'+esc(p.player)+flavorTag(p)+'</div><div class="prop">'+propText(p)+'</div></div></div>'
          + (p.note?'<p class="note hint">'+esc(p.note)+'</p>':"")
        : '<p class="miss" style="margin-top:8px">You did not get a leg in before the lock.</p>')
-    + '<p class="hint" style="margin-top:10px">Signed in as '+esc(memberName(state.me))+'. '+roundName(w)+' is closed.</p></div>';
+    + '<p class="hint" style="margin-top:10px">Signed in as '+esc(memberName(state.me))+'. '+roundName(w)+' is closed.</p>'
+    + (asked
+        ? '<div class="rule">You asked to '+(p?"change your leg":"post a leg")+'. Waiting on '+esc(commishName())+' to allow it.</div>'
+          + '<button class="btn ghost" id="cancelask">Never mind</button>'
+        : '<button class="btn ghost" id="askchange">'+(p?"Ask to change my leg":"Ask to post a leg")+'</button>'
+          + '<p class="hint" style="margin-top:8px">'+esc(commishName())+' has to allow it. Then you get one save.</p>')
+    + (state.msg?'<p class="ok">'+esc(state.msg)+'</p>':"")
+    + (state.err?'<p class="err">'+esc(state.err)+'</p>':"")
+    + '</div>';
   }
   state.side = p ? p.side : state.side;
   const taken = state.roster.members.filter(m=>m.id!==state.me && picksOf(w)[m.id])
@@ -2715,7 +2733,8 @@ function yourLegCard(w, locked){
   const pv = p ? {player:p.player, stat:p.stat, team:p.team} : {player:"", stat:"", team:""};
   return '<div class="card"><h3>'+(p?"Change your leg":"Post your leg")+'</h3>'
   + '<p class="hint">Signed in as '+esc(memberName(state.me))+'. '
-  + (late ? roundName(w)+' is locked for everyone else. As commissioner you can still post or change yours.' : 'Edit it any time before the lock.')+'</p>'
+  + (opened ? roundName(w)+' is locked, but '+esc(reopened(w)[state.me].by || commishName())+' reopened your leg. You get one save, then it locks again.'
+     : late ? roundName(w)+' is locked for everyone else. As commissioner you can still post or change yours.' : 'Edit it any time before the lock.')+'</p>'
   + (taken ? '<div class="rule">Already taken: '+taken+'</div>' : "")
   + (tg ? '<div class="rule">Thanksgiving games only, one player from each team. Still open: '
           + (openTeams.length ? openTeams.map(k => esc(teamOf(k).name)).join(", ") : "none, every team is claimed") + '</div>' : "")
@@ -2831,6 +2850,7 @@ function lineupCard(w, locked){
         + (ls.final ? ' final, ' : ' so far, ') + ls.text + ' <em>' + liveClock(L) + '</em></div>';
       else if(L && L.state === "in") body += '<div class="livel">in progress, no line yet</div>';
     }
+    if(locked) body += reopenRow(w, m);
     return '<li><div class="spritebox">'+art+'</div><div class="leg">'
       + '<div class="rowname">'+avatarFor(m,32)+' '+esc(m.name.toUpperCase())+(mine?' <span>you</span>':"")+'</div>'+body+'</div></li>';
   }).join("");
@@ -2849,6 +2869,22 @@ function lineupCard(w, locked){
                   + (state.fetching ? "Checking" : "Check teams") + '</button>' : "") + '</div>'
               + (state.fetchNote ? '<p class="pulling">'+esc(state.fetchNote)+'</p>' : ""))
   + '</div>';
+}
+/* the ask and the commissioner's answer, under each leg once the round is locked */
+function reopenRow(w, m){
+  if(m.admin || (!state.roster.members.some(x => x.admin) && state.roster.members[0] === m)) return "";
+  const asked = changeReqs(w)[m.id], open = reopened(w)[m.id];
+  if(!isAdmin()){
+    if(open) return '<div class="reopen"><span class="tag badge">Reopened</span></div>';
+    if(asked) return '<div class="reopen"><span class="tag badge">Asked to change</span></div>';
+    return "";
+  }
+  if(open) return '<div class="reopen"><span class="tag badge">Reopened, one save</span>'
+    + '<button data-reopen="'+m.id+'" data-act="close">TAKE BACK</button></div>';
+  if(asked) return '<div class="reopen"><span class="tag badge">Wants to change</span>'
+    + '<button class="go" data-reopen="'+m.id+'" data-act="allow">ALLOW</button>'
+    + '<button data-reopen="'+m.id+'" data-act="deny">DENY</button></div>';
+  return '<div class="reopen"><button data-reopen="'+m.id+'" data-act="allow">LET THEM CHANGE</button></div>';
 }
 function lockedTools(w){
   const found = state.props[w] || {};
@@ -4077,14 +4113,48 @@ function wireMain(){
     };
   });
 
+  document.querySelectorAll("[data-reopen]").forEach(b=>{
+    b.onclick = async () => {
+      const id = b.dataset.reopen, act = b.dataset.act, w = state.view;
+      try{
+        await updateSeason(s=>{
+          s.weeks[w] = s.weeks[w] || {picks:{}};
+          const wk = s.weeks[w];
+          wk.changeReqs = wk.changeReqs || {}; wk.reopen = wk.reopen || {};
+          delete wk.changeReqs[id];
+          if(act === "allow") wk.reopen[id] = {by: memberName(state.me), ts: Date.now()};
+          else delete wk.reopen[id];
+        });
+        state.err = null;
+      }catch(e){ state.err = "Could not save that."; }
+      render();
+    };
+  });
+
+  const setAsk = on => async () => {
+    const w = state.view, id = state.me;
+    try{
+      await updateSeason(s=>{
+        s.weeks[w] = s.weeks[w] || {picks:{}};
+        const wk = s.weeks[w];
+        wk.changeReqs = wk.changeReqs || {};
+        if(on) wk.changeReqs[id] = {ts: Date.now()}; else delete wk.changeReqs[id];
+      });
+      state.msg = on ? "Sent. " + commishName() + " will see it on the board." : null; state.err = null;
+    }catch(e){ state.err = "That did not save. Check your connection and try again."; state.msg = null; }
+    render();
+  };
+  if(q("askchange")) q("askchange").onclick = setAsk(true);
+  if(q("cancelask")) q("cancelask").onclick = setAsk(false);
+
   if(q("submit")) q("submit").onclick = async () => {
     const w = state.view, id = state.me;
     const player = expandPlayer(q("player").value.trim()), stat = q("stat").value.trim(), line = q("line").value.trim();
     const team = teamKey(q("team") ? q("team").value : "") || teamForPlayer(player);
     if(!player || !stat || !line){ state.err = "Fill in player, stat and line."; state.msg = null; render(); return; }
     if(!/^-?\d+(\.\d+)?$/.test(line)){ state.err = "The line should be a number, like 74.5."; state.msg = null; render(); return; }
-    if(isLocked(w) && !isAdmin()){ state.err = roundName(w)+" locked while you were typing."; render(); return; }
-    const lateLeg = isLocked(w);
+    if(isLocked(w) && !isAdmin() && !isReopened(w, id)){ state.err = roundName(w)+" locked while you were typing."; render(); return; }
+    const lateLeg = isLocked(w), byCommish = isAdmin();
     const note = q("note").value.trim(), side = state.side;
     if(hasSlur(player, stat, note, q("team") ? q("team").value : "")){ state.err = SLUR_MSG; state.msg = null; render(); return; }
     if(isTG(w) && !TG_TEAMS.includes(teamKey(team))){
@@ -4092,20 +4162,32 @@ function wireMain(){
       state.msg = null; render(); return;
     }
     try{
-      let clash = null, teamClash = null;
+      let clash = null, teamClash = null, closed = false;
       await updateSeason(s=>{
         s.weeks[w] = s.weeks[w] || {picks:{}};
-        const picks = s.weeks[w].picks, k = tightName(player);
+        const wk = s.weeks[w];
+        /* checked on the saved board too, in case the commissioner took the reopen back */
+        if(lateLeg && !byCommish && !(wk.reopen && wk.reopen[id])){ closed = true; return; }
+        const picks = wk.picks, k = tightName(player);
         for(const other in picks){ if(other !== id && tightName(picks[other].player) === k){ clash = other; return; } }
         /* checked against the saved board, so two people grabbing the same team in the same second cannot both land */
         if(isTG(w)) for(const other in picks){ if(other !== id && teamKey(picks[other].team) === teamKey(team)){ teamClash = other; return; } }
         const prev = picks[id] || {};
-        picks[id] = {player, stat, line, side, team, note, ts:Date.now(), result: prev.result || null, actual: prev.actual==null?null:prev.actual};
+        /* a different bet after the lock starts ungraded */
+        const same = tightName(prev.player||"") === k && prev.stat === stat && String(prev.line) === String(line) && prev.side === side;
+        picks[id] = {player, stat, line, side, team, note, ts:Date.now(),
+                     result: same ? (prev.result || null) : null, actual: same && prev.actual!=null ? prev.actual : null};
         if(lateLeg) picks[id].late = true;
+        if(lateLeg && !byCommish){
+          picks[id].changedBy = (wk.reopen[id] || {}).by || null;
+          delete wk.reopen[id];
+          if(wk.changeReqs) delete wk.changeReqs[id];
+        }
       });
-      if(clash){ state.err = memberName(clash)+" already took that player. Pick someone else."; state.msg = null; }
+      if(closed){ state.err = "Your leg was locked again before that saved."; state.msg = null; }
+      else if(clash){ state.err = memberName(clash)+" already took that player. Pick someone else."; state.msg = null; }
       else if(teamClash){ state.err = memberName(teamClash)+" already has the "+((teamOf(team)||{}).name||team)+". Pick from a team nobody has yet."; state.msg = null; }
-      else { state.msg = lateLeg ? "In, added after the lock as commissioner." : "In. You can change it until " + lockRule(w) + "."; state.err = null; }
+      else { state.msg = lateLeg ? (byCommish ? "In, added after the lock as commissioner." : "In. Your leg is locked again.") : "In. You can change it until " + lockRule(w) + "."; state.err = null; }
     }catch(e){ state.err = "That did not save. Check your connection and try again."; state.msg = null; }
     render();
   };
