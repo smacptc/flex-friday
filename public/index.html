@@ -1144,14 +1144,15 @@ function helmet(name,px){
   return gridSVG(HELM,{H:pal.h,S:SKIN,F:MASK},px,"helm");
 }
 
-/* 2026 NFL, 18 weeks. Lineup locks 5:00 PM Eastern every Friday. */
+/* 2026 NFL, 18 weeks. Lineup locks 5:00 PM Eastern every Friday. The one exception
+   is Week 16: that Friday is Christmas Day, so it locks Saturday at noon instead. */
 const DEADLINES = [
   "2026-09-11T17:00:00-04:00","2026-09-18T17:00:00-04:00","2026-09-25T17:00:00-04:00",
   "2026-10-02T17:00:00-04:00","2026-10-09T17:00:00-04:00","2026-10-16T17:00:00-04:00",
   "2026-10-23T17:00:00-04:00","2026-10-30T17:00:00-04:00","2026-11-06T17:00:00-05:00",
   "2026-11-13T17:00:00-05:00","2026-11-20T17:00:00-05:00","2026-11-27T17:00:00-05:00",
   "2026-12-04T17:00:00-05:00","2026-12-11T17:00:00-05:00","2026-12-18T17:00:00-05:00",
-  "2026-12-25T17:00:00-05:00","2027-01-01T17:00:00-05:00","2027-01-08T17:00:00-05:00"
+  "2026-12-26T12:00:00-05:00","2027-01-01T17:00:00-05:00","2027-01-08T17:00:00-05:00"
 ].map(s => new Date(s).getTime());
 
 /* Holiday rounds: extra rounds on top of the 18 regular weeks. Each one is saved at
@@ -1185,7 +1186,8 @@ const roundTag = w => special(w) ? special(w).tag : "WK" + (w + 1);
 const prevRound = w => ORDER[ORD[w] - 1];        /* undefined before the first */
 const nextRound = w => ORDER[ORD[w] + 1];        /* undefined after the last */
 const espnWeek = w => special(w) ? special(w).espn : w + 1;   /* a holiday's games belong to a regular NFL week */
-const lockRule = w => special(w) ? special(w).day + " at noon" : "Friday at 5";
+const SAT_LOCK = 15;                             /* Week 16, the Saturday noon lock */
+const lockRule = w => special(w) ? special(w).day + " at noon" : w === SAT_LOCK ? "Saturday at noon" : "Friday at 5";
 /* "Bears, Lions, Eagles, Cowboys, Chiefs or Bills" */
 const holidayTeams = (sp, joiner) => { const n = sp.teams.map(k => teamOf(k).name.split(" ").pop());
   return n.slice(0, -1).join(", ") + " " + joiner + " " + n[n.length - 1]; };
@@ -1401,13 +1403,7 @@ HOLIDAYS.forEach(w => { ROLLOVERS[w] = new Date(SPECIALS[w].over).getTime(); });
 const isLocked = w => Date.now() >= DEADLINES[w];
 const currentWeek = () => { const n = Date.now();
   for(const w of HOLIDAYS){
-    const sp = SPECIALS[w], nx = sp.after + 1;
-    /* Christmas is a Friday, so Week 16 locks at 5 that same day, before the
-       Christmas games are over. From the Christmas lock at noon until 5, Week 16
-       is the one on screen so nobody misses it; after 5 Christmas comes back
-       for the rest of its games. */
-    const regularFirst = DEADLINES[nx] < ROLLOVERS[w] && n >= DEADLINES[w] && n < DEADLINES[nx];
-    if(n >= ROLLOVERS[sp.after] && n < ROLLOVERS[w] && !regularFirst) return w;
+    if(n >= ROLLOVERS[SPECIALS[w].after] && n < ROLLOVERS[w]) return w;
   }
   for(let i=0;i<18;i++) if(ROLLOVERS[i] > n) return i;
   return 17; };
@@ -2460,7 +2456,7 @@ async function boot(){
   state.view = currentWeek();
   if(isLocked(state.view)) await loadLive(false);
   if(state.me && roster && !roster.members.some(m=>m.id===state.me)) state.me = null;
-  /* once Friday 5 has passed, the card is what you want to see, not the entry form */
+  /* once the lock has passed, the card is what you want to see, not the entry form */
   state.screen = !roster ? "setup" : (isLocked(state.view) ? "card" : "main");
   render();
   document.addEventListener("click", onBadgeTap);
@@ -2512,7 +2508,7 @@ async function updateRoster(mutate){
   state.roster = await casUpdate(ROSTER_KEY, () => state.roster, mutate);
 }
 
-const BUILD = "2026-12-23-xmas";
+const BUILD = "2026-12-23-sat-lock";
 /* Anything that breaks shows up on screen in words, with the build it came from.
    On a phone there is no console to look at, so an error nobody can see is the
    same as no error report at all. */
@@ -2632,7 +2628,11 @@ function viewMain(){
   + (sp
       ? '<p class="footnote">' + sp.name + ' round: six legs, one player from each of the six teams playing ' + sp.day + ', no repeats. '
         + 'Locks ' + sp.day + ' at noon Eastern, an hour before the ' + sp.first + ' kick off, so there is time to enter the lineup on PrizePicks. '
-        + 'Week ' + (sp.after + 2) + ' still runs on its own and locks Friday at 5:00 PM like always.'
+        + 'Week ' + (sp.after + 2) + ' still runs on its own and locks '
+        + (sp.after + 1 === SAT_LOCK ? 'Saturday at noon this week.' : 'Friday at 5:00 PM like always.')
+      : w === SAT_LOCK
+      ? '<p class="footnote">Six legs, one player each, no repeats. This week locks Saturday at noon Eastern, not Friday at 5:00, '
+        + 'because Friday is Christmas. The first Saturday game kicks off at 4:30 PM ET.'
       : '<p class="footnote">Six legs, one player each, no repeats. Locks Friday at 5:00 PM Eastern. '
         + 'PrizePicks takes entries until 11:59 PM ET, so the 5:00 lock is our rule, not theirs.')
   + '<br><span class="build">build ' + BUILD + '</span></p>';
@@ -3258,7 +3258,8 @@ function viewResearch(){
     + '<div class="weekrow" style="margin-top:4px"><h2 class="rsname" style="font-size:20px">' + roundName(w).toUpperCase() + '</h2></div>'
     + form
     + '<div class="card"><h3>On the list</h3>'
-    + '<p class="hint">' + (!special(w) ? 'Every player here gets a fresh brief Friday morning before the 5:00 PM lock.'
+    + '<p class="hint">' + (w === SAT_LOCK ? 'Every player here gets a fresh brief Saturday morning before the noon lock.'
+        : !special(w) ? 'Every player here gets a fresh brief Friday morning before the 5:00 PM lock.'
         : special(w).day === "Friday" ? 'Every player here gets a fresh brief Friday morning before the noon lock.'
         : 'The Friday morning refresh is for the regular week, so tap Refresh on anyone here for a fresh brief before the noon lock.') + ' Lines come from public sportsbooks because PrizePicks does not publish its own, so yours can differ a little.</p>'
     + (loading ? '<p class="center">LOADING&hellip;</p>' : items.length ? items.map(it => rsItemHtml(it, w)).join("") : '<p class="hint" style="margin-top:10px">Nobody has added anyone yet this week.</p>')

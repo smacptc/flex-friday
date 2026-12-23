@@ -3,7 +3,7 @@
    so no binary file ever has to survive a copy and paste. */
 import { handleKv } from "./src/kv.js";
 import { handleFinals } from "./src/finals.js";
-import { handleLive, refreshLive, inThanksgivingWindow, inChristmasWindow, inChristmasNight, TG_WEEK, XMAS_WEEK, roundLabel } from "./src/live.js";
+import { handleLive, refreshLive, inThanksgivingWindow, inChristmasWindow, TG_WEEK, XMAS_WEEK, roundLabel } from "./src/live.js";
 import { handleSlip } from "./src/slip.js";
 import { handleResearch, researchTick, inResearchWindow } from "./src/research.js";
 import { ICON_FILES, MANIFEST } from "./src/icons.js";
@@ -62,7 +62,7 @@ export default {
      syntax refused the day-of-week form and the free plan caps the number of
      triggers. Outside a window this returns immediately, touching nothing. */
   async scheduled(event, env, ctx) {
-    /* Friday 7 to 11 AM Eastern: refresh one research brief per run before the lock */
+    /* Friday 7 to 11 AM Eastern (Saturday for Week 16): refresh one research brief per run before the lock */
     if (inResearchWindow()) ctx.waitUntil(researchTick(env).then(
       d => console.log("research " + roundLabel(d.week) + ": " + (d.done ? "all fresh" : "refreshed " + d.researched + ", " + d.left + " left")),
       e => console.error("research run failed: " + (e && e.message ? e.message : e))
@@ -75,7 +75,7 @@ export default {
                        + (d.error ? ", error: " + d.error : "")),
       e => console.error(roundLabel(holiday) + " live feed failed: " + (e && e.message ? e.message : e))
     ));
-    if (!inGameWindow() && !inChristmasNight()) return;
+    if (!inGameWindow()) return;
     ctx.waitUntil(refreshLive(env).then(
       d => console.log("live feed week " + (d.week + 1) + ": fetched " + (d.fetched || 0) + ", reused " + (d.reused || 0)
                        + (d.error ? ", error: " + d.error : "")),
