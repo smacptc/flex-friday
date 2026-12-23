@@ -240,18 +240,20 @@ const etParts = now => {
   return { day: v("weekday"), hour: +v("hour") % 24, date: v("year") + "-" + v("month") + "-" + v("day") };
 };
 /* 7 to 11 AM Eastern on Friday: every item on this week's list gets a fresh brief
-   before the 5 PM lock. One item per cron run keeps each run short. */
+   before the 5 PM lock. One item per cron run keeps each run short.
+   Christmas week 2026 is the exception. Friday is Christmas Day, so that morning
+   is for the Christmas round, which locks at noon, and Week 16, which locks
+   Saturday at noon, gets its pass Saturday morning instead. */
+const XMAS_DAY = "2026-12-25", XMAS_SAT = "2026-12-26";
 export function inResearchWindow(now = new Date()) {
   const t = etParts(now);
-  return t.day === "Fri" && t.hour >= 7 && t.hour < 11;
+  return (t.day === "Fri" || t.date === XMAS_SAT) && t.hour >= 7 && t.hour < 11;
 }
 export async function researchTick(env, opts = {}) {
   const now = opts.now ? new Date(opts.now) : new Date();
   const today = etParts(now).date;
-  /* Christmas Day 2026 is a Friday and its round locks at noon, so that morning
-     its list is refreshed first, then the regular week's */
   const regular = currentWeek(now.getTime());
-  const weeks = today === "2026-12-25" ? [XMAS_WEEK, regular] : [regular];
+  const weeks = today === XMAS_DAY ? [XMAS_WEEK] : [regular];
   /* skip an item another run started in the last 4 minutes: the cron fires every 2
      minutes and one brief can take longer than that, so without this two runs could
      research the same player and pay for it twice */
@@ -266,5 +268,5 @@ export async function researchTick(env, opts = {}) {
     const it = await researchItem(env, week, stale[0].id, opts);
     return { week, researched: stale[0].id, left: stale.length - 1, ok: !!it };
   }
-  return { week: regular, done: true };
+  return { week: weeks[0], done: true };
 }

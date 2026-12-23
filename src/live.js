@@ -16,7 +16,7 @@ const SEASON_KEY = "ff:season", ROSTER_KEY = "ff:roster";
    overwritten the moment the next week opens. */
 const liveKey = w => "ff:live:" + w;
 
-/* Friday 5pm locks, Tuesday 7am rollovers, mirrored from the app so the Worker
+/* Friday 5pm locks (Saturday noon for Week 16), Tuesday 7am rollovers, mirrored from the app so the Worker
    agrees with it about which week is on screen. */
 const ROLLOVERS = [
   "2026-09-15T07:00:00-04:00","2026-09-22T07:00:00-04:00","2026-09-29T07:00:00-04:00",
@@ -40,10 +40,6 @@ export const inThanksgivingWindow = (now = Date.now()) =>
 /* the same for Christmas Day, a Friday: 1:00, 4:30 and 8:15 PM ET kickoffs */
 export const inChristmasWindow = (now = Date.now()) =>
   now >= Date.parse("2026-12-25T12:30:00-05:00") && now < Date.parse("2026-12-26T01:30:00-05:00");
-/* Week 16 locks at 5 PM that same Friday, and its legs can ride on the Christmas
-   games still to come, which fall outside the usual game windows */
-export const inChristmasNight = (now = Date.now()) =>
-  now >= Date.parse("2026-12-25T17:00:00-05:00") && now < Date.parse("2026-12-26T01:30:00-05:00");
 export const currentWeek = (now = Date.now()) => {
   for (let i = 0; i < ROLLOVERS.length; i++) if (ROLLOVERS[i] > now) return i;
   return ROLLOVERS.length - 1;
