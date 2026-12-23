@@ -26,13 +26,24 @@ const ROLLOVERS = [
   "2026-12-08T07:00:00-05:00","2026-12-15T07:00:00-05:00","2026-12-22T07:00:00-05:00",
   "2026-12-29T07:00:00-05:00","2027-01-05T07:00:00-05:00","2027-01-12T07:00:00-05:00"
 ].map(s => new Date(s).getTime());
-/* Thanksgiving Thursday 2026 is an extra round the app saves at index 18, after the
-   18 regular weeks. Its games are NFL Week 12 on ESPN, not Week 19. */
+/* The holiday rounds are extra rounds the app saves after the 18 regular weeks:
+   Thanksgiving Thursday 2026 at index 18, Christmas Day 2026 at index 19. Their
+   games are NFL Week 12 and Week 16 on ESPN, not Week 19 and Week 20. */
 export const TG_WEEK = 18;
-export const espnWeekOf = w => w === TG_WEEK ? 12 : w + 1;
+export const XMAS_WEEK = 19;
+export const espnWeekOf = w => w === TG_WEEK ? 12 : w === XMAS_WEEK ? 16 : w + 1;
+export const isRound = w => Number.isInteger(w) && w >= 0 && w <= XMAS_WEEK;
+export const roundLabel = w => w === TG_WEEK ? "thanksgiving" : w === XMAS_WEEK ? "christmas" : "week " + (w + 1);
 /* noon ET Thursday (the lock) until the Thursday night game is surely over */
 export const inThanksgivingWindow = (now = Date.now()) =>
   now >= Date.parse("2026-11-26T12:30:00-05:00") && now < Date.parse("2026-11-27T01:30:00-05:00");
+/* the same for Christmas Day, a Friday: 1:00, 4:30 and 8:15 PM ET kickoffs */
+export const inChristmasWindow = (now = Date.now()) =>
+  now >= Date.parse("2026-12-25T12:30:00-05:00") && now < Date.parse("2026-12-26T01:30:00-05:00");
+/* Week 16 locks at 5 PM that same Friday, and its legs can ride on the Christmas
+   games still to come, which fall outside the usual game windows */
+export const inChristmasNight = (now = Date.now()) =>
+  now >= Date.parse("2026-12-25T17:00:00-05:00") && now < Date.parse("2026-12-26T01:30:00-05:00");
 export const currentWeek = (now = Date.now()) => {
   for (let i = 0; i < ROLLOVERS.length; i++) if (ROLLOVERS[i] > now) return i;
   return ROLLOVERS.length - 1;
