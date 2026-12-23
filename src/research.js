@@ -16,7 +16,7 @@
    POST /api/research {week, id}   research one watched item now, save it, return it
    researchTick(env)               the Friday morning pass, one item per cron run */
 
-import { normName, teamCanon, flattenPlayers, readStat, currentWeek, getJson, TG_WEEK, espnWeekOf } from "./live.js";
+import { normName, teamCanon, flattenPlayers, readStat, currentWeek, getJson, XMAS_WEEK, isRound, espnWeekOf } from "./live.js";
 
 const json = (obj, status = 200) =>
   new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
@@ -191,7 +191,7 @@ export async function researchItem(env, week, id, opts = {}) {
   const brief = { updated: Date.now(), game: null, recent: [], recentNote: null, ai: null, aiError: null, via: null };
 
   /* the list is saved under the app's round index; ESPN lookups use the NFL week,
-     which for the Thanksgiving round (index 18) is Week 12 */
+     which for the Thanksgiving round (index 18) is Week 12 and for Christmas (19) Week 16 */
   const ew = espnWeekOf(week), asWeek = ew - 1;
   let game = null;
   if (item.team) {
@@ -221,7 +221,7 @@ export async function handleResearch(request, env, opts = {}) {
   if (!env.DB || !env.DB.prepare) return json({ error: "No D1 binding named DB." }, 500);
   if (env.POOL_KEY && request.headers.get("x-pool-key") !== env.POOL_KEY) return json({ error: "wrong pool password" }, 401);
   let body; try { body = await request.json(); } catch (e) { return json({ error: "bad json" }, 400); }
-  const week = Number.isInteger(body.week) && ((body.week >= 0 && body.week < 18) || body.week === TG_WEEK) ? body.week : currentWeek();
+  const week = isRound(body.week) ? body.week : currentWeek();
   const id = String(body.id || "").slice(0, 120);
   const { value } = await readRow(env, researchKey(week));
   const item = value && value.items && value.items[id];
@@ -247,18 +247,24 @@ export function inResearchWindow(now = new Date()) {
 }
 export async function researchTick(env, opts = {}) {
   const now = opts.now ? new Date(opts.now) : new Date();
-  const week = currentWeek(now.getTime());
-  const { value } = await readRow(env, researchKey(week));
-  const items = Object.values((value && value.items) || {});
   const today = etParts(now).date;
+  /* Christmas Day 2026 is a Friday and its round locks at noon, so that morning
+     its list is refreshed first, then the regular week's */
+  const regular = currentWeek(now.getTime());
+  const weeks = today === "2026-12-25" ? [XMAS_WEEK, regular] : [regular];
   /* skip an item another run started in the last 4 minutes: the cron fires every 2
      minutes and one brief can take longer than that, so without this two runs could
      research the same player and pay for it twice */
   const busy = it => it.researching && now.getTime() - it.researching < 4 * 60 * 1000;
-  const stale = items.filter(it => !busy(it) && (!it.brief || etParts(new Date(it.brief.updated)).date !== today || etParts(new Date(it.brief.updated)).hour < 7))
-    .sort((a, b) => ((a.brief && a.brief.updated) || 0) - ((b.brief && b.brief.updated) || 0));
-  if (!stale.length) return { week, done: true };
-  await saveItem(env, week, stale[0].id, { researching: now.getTime() });
-  const it = await researchItem(env, week, stale[0].id, opts);
-  return { week, researched: stale[0].id, left: stale.length - 1, ok: !!it };
+  for (const week of weeks) {
+    const { value } = await readRow(env, researchKey(week));
+    const items = Object.values((value && value.items) || {});
+    const stale = items.filter(it => !busy(it) && (!it.brief || etParts(new Date(it.brief.updated)).date !== today || etParts(new Date(it.brief.updated)).hour < 7))
+      .sort((a, b) => ((a.brief && a.brief.updated) || 0) - ((b.brief && b.brief.updated) || 0));
+    if (!stale.length) continue;
+    await saveItem(env, week, stale[0].id, { researching: now.getTime() });
+    const it = await researchItem(env, week, stale[0].id, opts);
+    return { week, researched: stale[0].id, left: stale.length - 1, ok: !!it };
+  }
+  return { week: regular, done: true };
 }
